@@ -1,10 +1,10 @@
 {
   "id": "ocr",
   "name": "PPT OCR",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "api_version": 1,
-  "app_requires": ">=0.1,<0.3",
-  "description": "使用 RapidOCR、Tesseract 或可选 AI 能力识别课件图片文字。",
+  "app_requires": ">=0.3.0.dev0",
+  "description": "识别 PPT 和课件截图中的文字，查看识别引擎状态。",
   "requires": [
     "processing"
   ],
@@ -20,5 +20,106 @@
   "entry": "plugin.py",
   "route_prefix": null,
   "rpc_api_version": null,
-  "rpc_permissions": []
+  "rpc_permissions": [],
+  "order": 40,
+  "ui_modes": [
+    "desktop",
+    "web"
+  ],
+  "ui": {
+    "api_version": 1,
+    "micro_slots": [
+      {
+        "icon": "activity",
+        "id": "ocr-status",
+        "label": "查看识别状态",
+        "rpc_method": "ocr.status",
+        "slot": "ocr.actions"
+      }
+    ],
+    "nav_items": [
+      {
+        "icon": "scan-text",
+        "id": "ocr",
+        "label": "PPT 文字识别",
+        "route": "/ocr"
+      }
+    ],
+    "page": {
+      "entry": "ui/index.html",
+      "keep_alive": false,
+      "media_capabilities": [
+        "image"
+      ]
+    },
+    "settings_sections": [
+      {
+        "fields": [
+          {
+            "description": "",
+            "label": "OCR 引擎",
+            "name": "ocr_engine",
+            "options": [
+              "auto",
+              "rapidocr",
+              "tesseract",
+              "ai"
+            ],
+            "type": "select"
+          },
+          {
+            "description": "",
+            "label": "最多识别图片",
+            "min": 1,
+            "name": "ocr_max_images",
+            "type": "number"
+          },
+          {
+            "description": "",
+            "label": "OCR 并发 Worker",
+            "max": 16,
+            "min": 1,
+            "name": "ocr_workers",
+            "type": "number"
+          },
+          {
+            "description": "",
+            "label": "每 Worker ONNX 线程",
+            "max": 16,
+            "min": 1,
+            "name": "ocr_onnx_threads",
+            "type": "number"
+          },
+          {
+            "description": "",
+            "label": "OCR 图片最大边",
+            "max": 4096,
+            "min": 512,
+            "name": "ocr_max_side",
+            "type": "number"
+          },
+          {
+            "description": "仅在 OCR 引擎选择 ai 时使用",
+            "label": "视觉 OCR 模型",
+            "name": "ocr_model",
+            "type": "text"
+          },
+          {
+            "description": "",
+            "label": "启用 OCR 持久缓存",
+            "name": "ocr_cache_enabled",
+            "type": "boolean"
+          },
+          {
+            "description": "",
+            "label": "启用 180° 文字方向分类",
+            "name": "ocr_use_angle_cls",
+            "type": "boolean"
+          }
+        ],
+        "id": "ocr",
+        "label": "PPT OCR"
+      }
+    ]
+  }
 }

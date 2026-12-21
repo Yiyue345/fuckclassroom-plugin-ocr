@@ -22,6 +22,11 @@ async def shutdown(context: PluginContext):
     return await hook(context)
 
 
+def build_routes(context: PluginContext):
+    from .routes import build_router
+    return build_router(context)
+
+
 def build_plugin() -> PluginSpec:
     return PluginSpec(
         id="ocr",
@@ -29,6 +34,7 @@ def build_plugin() -> PluginSpec:
         order=40,
         requires=("processing",),
         service_factory=setup_services,
+        route_factory=build_routes,
         startup=startup,
         shutdown=shutdown,
         template_dir=PLUGIN_DIR / "templates",

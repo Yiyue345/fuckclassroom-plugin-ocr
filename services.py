@@ -4,6 +4,7 @@ import base64
 import hashlib
 import io
 import mimetypes
+import os
 import re
 import shutil
 import tempfile
@@ -106,13 +107,12 @@ class OcrService:
         *,
         stats: dict[str, int] | None = None,
         stats_lock: threading.Lock | None = None,
-        force: bool = False,
     ) -> str:
         engine = self.config.ocr_engine
         if engine in ("auto", "rapidocr"):
             try:
                 cache_path = self._rapidocr_cache_path(image_bytes)
-                if not force and cache_path is not None and cache_path.exists():
+                if cache_path is not None and cache_path.exists():
                     try:
                         text = cache_path.read_text(encoding="utf-8")
                     except OSError:
@@ -142,15 +142,7 @@ class OcrService:
             return tesseract_ocr(image_bytes, image_name)
 
         if engine in ("auto", "ai"):
-            ai_available = bool(
-                self.config.ai_api_key
-                and self._ai_ocr is not None
-                and (
-                    self._ai_available is None
-                    or bool(self._ai_available())
-                )
-            )
-            if ai_available:
+            if self._can_use_ai():
                 media_type = mimetypes.guess_type(image_name)[0] or "image/png"
                 increment_ocr_stat(stats, stats_lock, "inferences")
                 return str(self._ai_ocr(image_bytes, media_type))
@@ -162,53 +154,79 @@ class OcrService:
     def can_ocr(self, warnings: list[str]) -> bool:
         engine = self.config.ocr_engine
         if engine in ("auto", "rapidocr"):
-            try:
-                import rapidocr_onnxruntime  # noqa: F401
+            if self._can_use_rapidocr():
                 return True
-            except ImportError:
-                if engine == "rapidocr":
-                    warnings.append(
-                        "RapidOCR 不可用：缺少 rapidocr-onnxruntime。"
-                        "请安装对应 Python 依赖，或在「设置 → PPT OCR」选择其他引擎。"
-                    )
-                    return False
-        if engine in ("auto", "tesseract"):
-            if shutil.which("tesseract"):
-                return True
-            if engine == "tesseract":
-                warnings.append(
-                    "Tesseract 不可用：找不到 tesseract 可执行程序。"
-                    "请安装 Tesseract 并将其加入 PATH，或更换 OCR 引擎。"
-                )
+            if engine == "rapidocr":
+                warnings.append("已跳过 OCR：缺少 rapidocr-onnxruntime。")
                 return False
-        if engine in ("auto", "ai"):
-            if not self.config.ai_api_key:
-                if engine == "ai":
-                    warnings.append(
-                        "AI OCR 不可用：尚未配置 AI API Key。"
-                        "请在设置中填写并启用 AI 总结插件，或更换 OCR 引擎。"
-                    )
-                    return False
-            elif self._ai_ocr is not None and (
-                self._ai_available is None or bool(self._ai_available())
-            ):
+        if engine in ("auto", "tesseract") and shutil.which("tesseract"):
+            return True
+        if engine in ("auto", "ai") and self.config.ai_api_key:
+            if self._can_use_ai():
                 return True
-            elif engine == "ai":
-                warnings.append(
-                    "AI OCR 不可用：AI 总结插件未启用或 OCR 服务未就绪。"
-                    "请检查插件管理中的 AI 总结状态。"
-                )
+            if engine == "ai":
+                warnings.append("已跳过 OCR：AI 总结插件未启用。")
                 return False
-        if engine == "auto":
-            warnings.append(
-                "自动 OCR 未找到可用引擎：请检查 RapidOCR 依赖、Tesseract 安装，"
-                "或配置 AI API Key 并启用 AI 总结插件。"
-            )
-        else:
-            warnings.append(
-                f"OCR 引擎「{engine}」不可用，请在「设置 → PPT OCR」检查引擎配置。"
-            )
+        warnings.append("已跳过 OCR：未找到可用 OCR 引擎。")
         return False
+
+    @staticmethod
+    def _can_use_rapidocr() -> bool:
+        try:
+            import rapidocr_onnxruntime  # noqa: F401
+        except ImportError:
+            return False
+        return True
+
+    def _can_use_ai(self) -> bool:
+        return bool(
+            self.config.ai_api_key and self._ai_ocr is not None
+            and (self._ai_available is None or self._ai_available())
+        )
+
+    def _cache_files(self):
+        root = self.config.cache_dir.resolve() / "ocr"
+        if root.resolve() != root:
+            raise OcrError("OCR 缓存路径非法")
+        for directory, children, files in os.walk(root, followlinks=False):
+            parent = Path(directory)
+            children[:] = [name for name in children if (parent / name).resolve() == parent / name]
+            for name in files:
+                path = parent / name
+                if path.suffix == ".txt" and path.resolve() == path and path.is_file():
+                    yield path
+
+    def status(self) -> dict:
+        config = self.config
+        entries = size = 0
+        for path in self._cache_files():
+            try:
+                size += path.stat().st_size
+            except FileNotFoundError:
+                continue
+            entries += 1
+        return {
+            "engine": config.ocr_engine,
+            "workers": config.ocr_workers,
+            "onnx_threads": config.ocr_onnx_threads,
+            "max_side": config.ocr_max_side,
+            "use_angle_cls": config.ocr_use_angle_cls,
+            "max_images": config.ocr_max_images,
+            "rapidocr_available": self._can_use_rapidocr(),
+            "tesseract_available": bool(shutil.which("tesseract")),
+            "ai_available": bool(config.ai_base_url and config.ocr_model and self._can_use_ai()),
+            "cache": {"enabled": config.ocr_cache_enabled, "entries": entries, "size_bytes": size},
+        }
+
+    def clear_cache(self) -> dict:
+        deleted = 0
+        for path in self._cache_files():
+            try:
+                path.unlink()
+            except FileNotFoundError:
+                continue
+            deleted += 1
+        return {"deleted": deleted}
 
     def _rapidocr_cache_path(self, image_bytes: bytes) -> Path | None:
         if not self.config.ocr_cache_enabled:
@@ -244,12 +262,11 @@ class OcrProcessProxy:
         *,
         stats: dict[str, int] | None = None,
         stats_lock: threading.Lock | None = None,
-        force: bool = False,
     ) -> str:
         if len(image_bytes) > _LOCAL_IMAGE_MAX_BYTES:
             raise OcrError("本地 OCR 图片超过 100 MB 限制")
         temporary_path: Path | None = None
-        payload_params = {"image_name": image_name, "force": bool(force)}
+        payload_params = {"image_name": image_name}
         try:
             if len(image_bytes) > _RPC_IMAGE_TARGET_BYTES:
                 # The local OCR worker shares the host's data directory.
@@ -300,6 +317,21 @@ class OcrProcessProxy:
             warnings.extend(str(item) for item in child_warnings)
         return bool(payload.get("available"))
 
+    def status(self) -> dict:
+        return self._cache_call("ocr.status")
+
+    def clear_cache(self) -> dict:
+        return self._cache_call("ocr.cache.clear")
+
+    def _cache_call(self, method: str) -> dict:
+        try:
+            payload = self.host.call_sync(method, {}, timeout=60)
+        except ProcessPluginError as exc:
+            raise OcrError(str(exc)) from exc
+        if not isinstance(payload, dict):
+            raise OcrError("OCR 子进程返回格式错误")
+        return payload
+
 
 def setup_services(context: PluginContext) -> None:
     host = ProcessPluginHost(
@@ -316,6 +348,9 @@ def setup_services(context: PluginContext) -> None:
         "ocr_service",
         OcrProcessProxy(host, max_side=context.config.ocr_max_side),
     )
+    from .routes import register_rpc
+
+    register_rpc(context)
 
 
 async def startup(context: PluginContext) -> None:

@@ -18,8 +18,9 @@ SEMVER_RE = re.compile(
 ROOT_FILES = (
     "__init__.py", "plugin.json", "plugin.py", "compat.py", "engine.py",
     "errors.py", "services.py", "worker.py", "requirements.txt", "README.md",
+    "routes.py",
 )
-TREE_DIRS = ("templates",)
+TREE_DIRS = ("templates", "ui",)
 
 
 def validate_manifest(manifest: dict[str, object], version: str) -> None:

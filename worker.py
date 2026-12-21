@@ -54,6 +54,10 @@ def _get_service(context) -> OcrService:
 
 def handle_call(method, params, context, progress):
     service = _get_service(context)
+    if method == "ocr.status":
+        return service.status()
+    if method == "ocr.cache.clear":
+        return service.clear_cache()
     if method == "ocr.can_ocr":
         warnings: list[str] = []
         return {
@@ -80,7 +84,6 @@ def handle_call(method, params, context, progress):
             image_bytes,
             image_name,
             stats=stats,
-            force=params.get("force") is True,
         )
         return {"text": text, "stats": stats}
     raise ValueError(f"未知 OCR Worker 方法：{method}")

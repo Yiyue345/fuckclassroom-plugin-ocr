@@ -75,6 +75,14 @@
             "type": "number"
           },
           {
+            "description": "批量提取时与语音转写并行执行的课件 OCR 课次数",
+            "label": "同时 OCR 课次数",
+            "max": 4,
+            "min": 1,
+            "name": "ocr_max_concurrent_tasks",
+            "type": "number"
+          },
+          {
             "description": "",
             "label": "OCR 并发 Worker",
             "max": 16,

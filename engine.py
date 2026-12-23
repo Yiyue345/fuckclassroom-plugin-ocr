@@ -7,6 +7,39 @@ from pathlib import Path
 
 
 _RAPID_OCR_LOCAL = threading.local()
+_RAPID_OCR_POOL_LOCK = threading.Lock()
+_RAPID_OCR_POOL: dict[tuple[int, int, int], list[object]] = {}
+_RAPID_OCR_POOL_MAX = 16
+
+
+def _checkout_rapidocr(threads: int, side: int):
+    from rapidocr_onnxruntime import RapidOCR
+
+    key = (threads, side, id(RapidOCR))
+    with _RAPID_OCR_POOL_LOCK:
+        # Discard stale pools for the same RapidOCR class if settings changed.
+        for existing_key in list(_RAPID_OCR_POOL):
+            if existing_key[2] == key[2] and existing_key != key:
+                _RAPID_OCR_POOL.pop(existing_key, None)
+        bucket = _RAPID_OCR_POOL.get(key)
+        if bucket:
+            return key, bucket.pop()
+    engine = RapidOCR(
+        max_side_len=side,
+        det_limit_side_len=side,
+        det_limit_type="max",
+        intra_op_num_threads=threads,
+        inter_op_num_threads=1,
+        print_verbose=False,
+    )
+    return key, engine
+
+
+def _checkin_rapidocr(key: tuple[int, int, int], engine: object) -> None:
+    with _RAPID_OCR_POOL_LOCK:
+        bucket = _RAPID_OCR_POOL.setdefault(key, [])
+        if len(bucket) < _RAPID_OCR_POOL_MAX:
+            bucket.append(engine)
 
 
 def rapidocr_ocr(
@@ -18,24 +51,13 @@ def rapidocr_ocr(
 ) -> str:
     threads = max(1, int(onnx_threads))
     side = max(512, int(max_side))
-    engine_key = (threads, side)
-    engine = getattr(_RAPID_OCR_LOCAL, "engine", None)
-    current_key = getattr(_RAPID_OCR_LOCAL, "engine_key", None)
-    if engine is None or current_key != engine_key:
-        from rapidocr_onnxruntime import RapidOCR
-
-        engine = RapidOCR(
-            max_side_len=side,
-            det_limit_side_len=side,
-            det_limit_type="max",
-            intra_op_num_threads=threads,
-            inter_op_num_threads=1,
-            print_verbose=False,
-        )
-        _RAPID_OCR_LOCAL.engine = engine
-        _RAPID_OCR_LOCAL.engine_key = engine_key
-
-    result, _ = engine(image_bytes, use_cls=bool(use_angle_cls))
+    key, engine = _checkout_rapidocr(threads, side)
+    _RAPID_OCR_LOCAL.engine = engine
+    _RAPID_OCR_LOCAL.engine_key = (threads, side)
+    try:
+        result, _ = engine(image_bytes, use_cls=bool(use_angle_cls))
+    finally:
+        _checkin_rapidocr(key, engine)
     if not result:
         return ""
     lines: list[str] = []

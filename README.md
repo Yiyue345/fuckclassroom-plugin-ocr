@@ -8,11 +8,11 @@ FuckClassroom 的独立 PPT OCR 插件，插件 ID 为 `ocr`。
 - Tesseract OCR 回退
 - OCR 结果缓存
 - AI OCR 可选回退
-- 独立 Worker 进程执行 OCR
+- 独立 Worker 进程执行 OCR。可在设置中调整同时识别的课次数（1–4，默认 2）。
 
 ## 依赖
 
-- FuckClassroom: `>=0.1,<0.3`
+- FuckClassroom: `>=0.3.0.dev0`
 - Plugin API: `1`
 - Required plugin: `processing`
 - Python dependency: `rapidocr-onnxruntime>=1.2`
